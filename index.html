@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tirik Al-Xorazmiy</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI",sans-serif;color:#fff;background:radial-gradient(circle at 30% 40%,#24306b,#080a1c 70%);height:100vh;display:grid;grid-template-columns:minmax(300px,42%) 1fr;overflow:hidden}
+#left{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+h1{color:#ffc93c;font-size:clamp(24px,3.2vw,46px);text-align:center}
+#state{opacity:.75;margin-top:6px}
+svg{width:100%;max-height:68vh}
+#float{animation:float 4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-10px)}}
+#right{display:flex;flex-direction:column;padding:20px;gap:12px;min-height:0}
+#chat{flex:1;overflow-y:auto;background:#0f4a3c;border:12px solid #8a5a2b;border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.msg{padding:12px 18px;border-radius:18px;max-width:88%;font-size:clamp(16px,1.6vw,22px);line-height:1.45;white-space:pre-line}
+.him{background:#ffffff18;align-self:flex-start}
+.me{background:#ffc93c;color:#14182b;align-self:flex-end}
+#chips,#bar{display:flex;gap:10px;flex-wrap:wrap}
+button{border:0;border-radius:30px;padding:12px 18px;font-size:16px;font-weight:600;cursor:pointer;background:#ffffff20;color:#fff}
+button:hover{background:#ffffff38}
+input{flex:1;min-width:180px;border-radius:30px;border:0;padding:14px 20px;font-size:18px}
+#send{background:#ffc93c;color:#14182b}
+#mic.on,#auto.on{background:#ff5262}
+@media(max-width:700px){body{grid-template-columns:1fr;grid-template-rows:38vh 1fr}svg{max-height:26vh}}
+</style>
+</head>
+<body>
+<div id="left">
+  <h1>Al-Xorazmiy</h1>
+  <svg viewBox="0 0 400 480" aria-label="Al-Xorazmiy qahramoni">
+    <g id="float">
+      <path d="M60 480 Q70 320 200 305 Q330 320 340 480Z" fill="#1f7a8c"/>
+      <path d="M165 312 L200 480 L235 312Z" fill="#f2e3c2"/>
+      <path d="M165 312 L200 480 M235 312 L200 480" stroke="#ffc93c" stroke-width="7" fill="none"/>
+      <ellipse cx="200" cy="200" rx="92" ry="105" fill="#e9b98f"/>
+      <path d="M105 160 Q95 45 200 45 Q305 45 295 160 Q200 115 105 160Z" fill="#f6f1e6"/>
+      <path d="M110 130 Q200 75 292 135 M118 100 Q200 55 280 100 M135 72 Q205 42 262 70" stroke="#d6cdb8" stroke-width="7" fill="none"/>
+      <circle cx="200" cy="100" r="13" fill="#2ecc71" stroke="#ffc93c" stroke-width="5"/>
+      <path d="M108 205 Q110 370 200 385 Q290 370 292 205 Q270 262 235 258 Q200 240 165 258 Q130 262 108 205Z" fill="#4a3428"/>
+      <g id="eyes">
+        <ellipse cx="163" cy="185" rx="17" ry="14" fill="#fff"/><ellipse cx="237" cy="185" rx="17" ry="14" fill="#fff"/>
+        <circle cx="164" cy="186" r="8" fill="#22150f"/><circle cx="236" cy="186" r="8" fill="#22150f"/>
+      </g>
+      <path d="M140 162 Q163 150 186 163 M214 163 Q237 150 260 162" stroke="#3a281e" stroke-width="9" fill="none" stroke-linecap="round"/>
+      <path d="M200 188 Q188 228 204 230" stroke="#b9835c" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <ellipse id="mouth" cx="200" cy="278" rx="26" ry="5" fill="#5a1420"/>
+      <path d="M145 262 Q175 238 200 255 Q225 238 255 262 Q225 258 200 268 Q175 258 145 262Z" fill="#3a281e"/>
+    </g>
+  </svg>
+  <div id="state">Salom bering yoki misol yozing</div>
+</div>
+<div id="right">
+  <div id="chat"></div>
+  <div id="chips"></div>
+  <form id="bar">
+    <input id="in" autocomplete="off" placeholder="Masalan: 3x + 5 = 20">
+    <button id="send">Yuborish</button>
+    <button type="button" id="mic">🎤 Gapirish</button>
+    <button type="button" id="auto">🤖 Tugmasiz rejim</button>
+    <button type="button" id="snd">🔊 Ovoz</button>
+  </form>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let sound = true, task = null, talkTimer = null;
+
+function mouth(on){
+  clearInterval(talkTimer); $('mouth').setAttribute('ry',5);
+  if(on) talkTimer = setInterval(()=>$('mouth').setAttribute('ry',4+Math.random()*16),110);
+}
+setInterval(()=>{const e=$('eyes');e.style.opacity=0;setTimeout(()=>e.style.opacity=1,130)},3500);
+
+function add(text, who){
+  const d=document.createElement('div'); d.className='msg '+who; d.textContent=text;
+  $('chat').appendChild(d); $('chat').scrollTop=1e9;
+}
+let sayId = 0;
+function say(text){
+  const id = ++sayId;
+  stopListening();
+  const done = () => { if(id !== sayId) return; mouth(false); if(auto) setTimeout(() => { if(id === sayId) listen(); }, 500); };
+  add(text,'him');
+  const synth=window.speechSynthesis;
+  const voice=synth && synth.getVoices().find(v=>v.lang.toLowerCase().startsWith('uz'));
+  if(synth) synth.cancel();
+  if(sound && voice){
+    const u=new SpeechSynthesisUtterance(text); u.voice=voice; u.lang=voice.lang;
+    u.onstart=()=>mouth(true); u.onend=u.onerror=done; synth.speak(u);
+    $('state').textContent='Gapiryapman…';
+  } else {
+    mouth(true); setTimeout(done, Math.min(5000,text.length*45));
+    $('state').textContent = voice ? 'Ovoz o‘chiq' : 'O‘zbekcha ovoz uchun Microsoft Edge’da oching';
+  }
+}
+
+const norm = s => s.toLowerCase().replace(/[‘’ʻʼ`´]/g,"'").replace(/−/g,'-').replace(/,/g,'.').trim();
+const num = v => String(Math.round(v*1000)/1000);
+
+// one side of an equation -> {a: coefficient of x (x2: of x²), b: constant}
+function side(s){
+  s=s.replace(/\s|\*/g,'').replace(/x\^2|x²/g,'q');
+  if(!/^[+-]?(\d+(\.\d+)?[qx]?|[qx])([+-](\d+(\.\d+)?[qx]?|[qx]))*$/.test(s)) return null;
+  const r={q:0,a:0,b:0};
+  for(const t of s.match(/[+-]?[^+-]+/g)){
+    const k=t.slice(-1), isVar=k==='x'||k==='q';
+    let v=isVar?t.slice(0,-1):t;
+    v = v===''||v==='+' ? 1 : v==='-' ? -1 : Number(v);
+    r[k==='q'?'q':k==='x'?'a':'b']+=v;
+  }
+  return r;
+}
+
+function equation(text){
+  const m=text.replace(/х/g,'x').match(/[-+\dx.*^² ]+=[-+\dx.*^² ]+/);
+  if(!m || !m[0].includes('x')) return false;
+  const [l,r]=m[0].split('=').map(side);
+  if(!l||!r) return false;
+  const q=l.q-r.q, a=l.a-r.a, b=r.b-l.b;           // q·x² + a·x = b
+  if(q){
+    const D=a*a+4*q*b;
+    let t=`Kvadrat tenglama! a=${num(q)}, b=${num(a)}, c=${num(-b)}.\nDiskriminant: D = b² − 4ac = ${num(D)}.\n`;
+    if(D<0) t+='D manfiy, demak haqiqiy ildiz yo‘q.';
+    else t+=`Ildizlar: x₁ = ${num((-a+Math.sqrt(D))/(2*q))}, x₂ = ${num((-a-Math.sqrt(D))/(2*q))}.`;
+    task=null; say(t); return true;
+  }
+  if(!a){ task=null; say(b?'Bu tenglamaning yechimi yo‘q.':'Har qanday son bu tenglamaga yechim bo‘ladi.'); return true; }
+  task={step:0,tries:0,steps:[
+    ['x larni chapga yig‘aylik. x oldida qaysi son qoladi?',a],
+    ['Sonlarni o‘ngga o‘tkazaylik. O‘ngda qaysi son qoladi?',b],
+    [`Endi ${num(a)}x = ${num(b)}. Xo‘sh, x nechaga teng?`,b/a]]};
+  say('Ajoyib misol! Buni “al-jabr” usulida birga yechamiz.\n'+task.steps[0][0]);
+  return true;
+}
+
+function answer(text){
+  const [question,right]=task.steps[task.step];
+  const m=text.match(/-?\d+(\.\d+)?(\s*\/\s*-?\d+)?/);
+  if(!m) return false;
+  const [p,d]=m[0].split('/').map(Number), got=d?p/d:p;
+  const ok=Math.abs(got-right)<0.01;
+  if(!ok && ++task.tries<2){ say('Yana bir o‘ylab ko‘ring. Ishoraga e’tibor bering.\n'+question); return true; }
+  const lead = ok ? 'Barakalla, to‘g‘ri!' : `Javob ${num(right)} edi. Hechqisi yo‘q, davom etamiz.`;
+  task.step++; task.tries=0;
+  if(task.step<task.steps.length) say(lead+'\n'+task.steps[task.step][0]);
+  else { say(`${lead}\nTenglama yechildi: x = ${num(right)}.`); task=null; }
+  return true;
+}
+
+// + - * / ( ) calculator
+function calc(s){
+  const t=s.match(/\d+(\.\d+)?|[-+*/()]/g); let i=0;
+  const atom=()=>{const c=t[i++]; if(c==='-') return -atom(); if(c==='('){const v=sum(); i++; return v;} return Number(c);};
+  const prod=()=>{let v=atom(); while(t[i]==='*'||t[i]==='/') v=t[i++]==='*'?v*atom():v/atom(); return v;};
+  const sum=()=>{let v=prod(); while(t[i]==='+'||t[i]==='-') v=t[i++]==='+'?v+prod():v-prod(); return v;};
+  const v=sum(); return i===t.length && isFinite(v) ? v : null;
+}
+
+const FACTS=[
+  [/salom|assalom/, 'Va alaykum assalom, aziz shogird! Men Muhammad al-Xorazmiyman. Menga tenglama bering yoki hayotim haqida so‘rang.'],
+  [/kim|o'zing|hayot|tug'il/, 'Men taxminan 780-yillarda Xorazmda tug‘ilganman. Keyin Bag‘doddagi “Bayt ul-hikma”, ya’ni Donishmandlik uyida ishladim.'],
+  [/algoritm/, '“Algoritm” so‘zi mening nomimdan kelib chiqqan. Mening ismim lotinchada “Algoritmi” deb yozilgan.'],
+  [/algebra|jabr|kitob/, '“Algebra” so‘zi kitobimdagi “al-jabr” so‘zidan olingan. U tiklash degani: ayirilgan hadni tenglamaning ikkinchi tomoniga o‘tkazish.'],
+  [/nol|raqam/, 'Men hind raqamlari va nol bilan hisoblashni tushuntirib yozdim. Keyin bu usul Yevropaga ham tarqaldi.'],
+  [/rahmat/, 'Arzimaydi! Ilm yo‘lida charchamang.'],
+  [/xayr/, 'Xayr, shogirdim! Yana keling.']
+];
+
+// spoken Uzbek -> digits and signs: "uch iks qo'shuv besh teng yigirma" -> "3x + 5 = 20"
+const UNITS={nol:0,bir:1,ikki:2,uch:3,"to'rt":4,besh:5,olti:6,yetti:7,sakkiz:8,"to'qqiz":9};
+const TENS={"o'n":10,yigirma:20,"o'ttiz":30,qirq:40,ellik:50,oltmish:60,yetmish:70,sakson:80,"to'qson":90};
+const SIGNS={"qo'shuv":'+',"qo'shilgan":'+',plyus:'+',ayiruv:'-',minus:'-',teng:'=',"ko'paytiruv":'*',"bo'luv":'/',iks:'x',ics:'x',"х":'x'};
+function spoken(text){
+  const out=[]; let n=null;
+  const flush=()=>{ if(n!==null){out.push(String(n)); n=null;} };
+  for(const w of text.replace(/\bga teng\b/g,'teng').split(/\s+/)){
+    const c=w.replace(/[.?!]+$/,'');
+    if(c in UNITS){ if(n!==null && n%10===0 && n>0) n+=UNITS[c]; else { flush(); n=UNITS[c]; } }
+    else if(c in TENS){ if(n!==null && n%100===0 && n>0) n+=TENS[c]; else { flush(); n=TENS[c]; } }
+    else if(c==='yuz'){ n=(n||1)*100; }
+    else { flush(); out.push(c in SIGNS ? SIGNS[c] : w); }
+  }
+  flush();
+  return out.join(' ').replace(/(\d) x\b/g,'$1x').replace(/\biks(ga|ni)?\b/g,'x');
+}
+
+function reply(raw){
+  const text=spoken(norm(raw)); if(!text) return;
+  add(raw,'me');
+  if(equation(text)) return;
+  if(task && text.length<25 && answer(text)) return;
+  const expr=text.replace(/×/g,'*').replace(/[:÷]/g,'/').replace(/[=?]/g,'').trim();
+  if(/^[\d.\s()+\-*\/]+$/.test(expr) && /\d\s*[-+*\/]/.test(expr)){
+    const v=calc(expr); if(v!==null) return say(`Hisoblaymiz: ${expr} = ${num(v)}`);
+  }
+  if(location.protocol==='http:') return askAI(raw, text);
+  offline(text);
+}
+
+function offline(text){
+  const f=FACTS.find(x=>x[0].test(text));
+  say(f ? f[1] : 'Bu savolni hali o‘rganmadim. Menga tenglama, misol, algebra yoki algoritm haqida savol bering.');
+}
+
+// real AI through server.py; falls back to the built-in answers if it fails
+let talk = [], busy = false;
+async function askAI(raw, text){
+  if(busy) return;
+  busy = true; $('state').textContent='O‘ylayapman…';
+  const messages = [...talk, {role:'user', content:raw}];
+  try{
+    const r = await fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({messages})});
+    if(!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    talk = [...messages, {role:'assistant', content:data.text}].slice(-10);
+    say(data.text);
+  }catch(e){ offline(text); }
+  finally{ busy = false; }
+}
+
+$('bar').onsubmit=e=>{e.preventDefault(); const v=$('in').value; $('in').value=''; reply(v);};
+['Assalomu alaykum','3x + 5 = 20','x^2 - 5x + 6 = 0','Algoritm nima?','Siz kimsiz?'].forEach(s=>{
+  const b=document.createElement('button'); b.textContent=s; b.onclick=()=>reply(s); $('chips').appendChild(b);
+});
+$('snd').onclick=()=>{sound=!sound; $('snd').textContent=sound?'🔊 Ovoz':'🔇 Ovozsiz'; if(!sound && window.speechSynthesis) speechSynthesis.cancel();};
+
+// ---------- hands-free mode: camera notices movement, then talk and listen by turns ----------
+let auto = false, rec = null, misses = 0, waiting = false, cam = null, watcher = null, quietUntil = 0;
+
+function stopListening(){
+  if(!rec) return;
+  const r = rec; rec = null; r.abort(); $('mic').classList.remove('on');
+}
+function listen(){
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!auto || waiting || rec || busy || !Rec) return;
+  const r = rec = new Rec(); let heard = false, failed = '';
+  r.lang = 'uz-UZ';
+  r.onresult = e => { heard = true; misses = 0; reply(e.results[0][0].transcript); };
+  r.onerror = e => failed = e.error;
+  r.onend = () => {
+    if(rec !== r) return;
+    rec = null; $('mic').classList.remove('on');
+    if(['not-allowed','service-not-allowed','audio-capture','network'].includes(failed)){
+      stopAuto(); $('state').textContent = 'Mikrofon ishlamadi: ' + failed; return;
+    }
+    if(heard) return;                       // the answer's say() restarts listening
+    if(++misses >= 2) sleep(); else listen();
+  };
+  $('mic').classList.add('on'); $('state').textContent = 'Eshityapman…';
+  r.start();
+}
+// visitor left: forget the conversation and wait for the next one
+function sleep(){
+  waiting = true; talk = []; task = null; misses = 0; quietUntil = Date.now() + 6000;
+  $('state').textContent = 'Yaqinroq keling…';
+}
+function wake(){
+  if(!auto || !waiting || Date.now() < quietUntil) return;
+  waiting = false;
+  $('chat').textContent = '';
+  say('Assalomu alaykum, aziz mehmon! Men al-Xorazmiyman. Savolingiz bormi?');
+}
+async function startAuto(){
+  if(!(window.SpeechRecognition || window.webkitSpeechRecognition))
+    return say('Bu brauzerda ovozni tanish ishlamaydi. Microsoft Edge’da oching.');
+  try{ cam = await navigator.mediaDevices.getUserMedia({video:{width:320,height:240}}); }
+  catch(e){ $('state').textContent = 'Kameraga ruxsat berilmadi'; return; }
+  const video = document.createElement('video'); video.muted = true; video.srcObject = cam; await video.play();
+  const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 24;
+  const g = canvas.getContext('2d', {willReadFrequently:true});
+  let last = null, moving = 0;
+  auto = true; sleep(); quietUntil = Date.now() + 2000;
+  $('auto').classList.add('on');
+  // frames are compared in memory only: nothing is saved or sent
+  watcher = setInterval(() => {
+    g.drawImage(video, 0, 0, 32, 24);
+    const now = g.getImageData(0, 0, 32, 24).data;
+    if(last){
+      let diff = 0;
+      for(let i = 0; i < now.length; i += 4) diff += Math.abs(now[i+1] - last[i+1]);
+      moving = diff / (32*24) > 10 ? moving + 1 : 0;
+      if(moving >= 3){ moving = 0; wake(); }
+    }
+    last = now;
+  }, 300);
+}
+function stopAuto(){
+  auto = false; waiting = false; stopListening(); clearInterval(watcher);
+  if(cam) cam.getTracks().forEach(t => t.stop());
+  cam = null; $('auto').classList.remove('on'); $('state').textContent = 'Tugmasiz rejim o‘chdi';
+}
+$('auto').onclick = () => auto ? stopAuto() : startAuto();
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(auto) return;   // hands-free mode listens by itself
+  if(!SR) return say('Bu brauzerda ovozni tanish ishlamaydi. Yozib yuboring.');
+  const r=new SR(); r.lang='uz-UZ';
+  r.onstart=()=>{$('mic').classList.add('on'); $('state').textContent='Eshityapman…';};
+  r.onend=()=>$('mic').classList.remove('on');
+  r.onerror=e=>$('state').textContent='Mikrofon ishlamadi: '+e.error;
+  r.onresult=e=>reply(e.results[0][0].transcript);
+  if(window.speechSynthesis) speechSynthesis.cancel();
+  r.start();
+};
+if(window.speechSynthesis) speechSynthesis.getVoices();
+say('Assalomu alaykum! Men al-Xorazmiyman. Menga tenglama bering, birga yechamiz.');
+</script>
+</body>
+</html>
