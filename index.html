@@ -6,7 +6,7 @@
 <title>Tirik Al-Xorazmiy</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:"Segoe UI",sans-serif;color:#fff;background:radial-gradient(circle at 30% 40%,#24306b,#080a1c 70%);height:100vh;display:grid;grid-template-columns:minmax(300px,42%) 1fr;overflow:hidden}
+body{font-family:"Segoe UI",sans-serif;color:#fff;background:radial-gradient(circle at 30% 40%,#24306b,#080a1c 70%);height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(300px,42%) 1fr;overflow:hidden}
 #left{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
 h1{color:#ffc93c;font-size:clamp(24px,3.2vw,46px);text-align:center}
 #state{opacity:.75;margin-top:6px}
@@ -24,7 +24,7 @@ button:hover{background:#ffffff38}
 input{flex:1;min-width:180px;border-radius:30px;border:0;padding:14px 20px;font-size:18px}
 #send{background:#ffc93c;color:#14182b}
 #mic.on,#auto.on{background:#ff5262}
-@media(max-width:700px){body{grid-template-columns:1fr;grid-template-rows:38vh 1fr}svg{max-height:26vh}}
+@media(max-width:700px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#left{padding:8px}svg{max-height:20vh}#right{padding:10px;gap:8px}#chat{border-width:7px;padding:10px;gap:8px}#chips{flex-wrap:nowrap;overflow-x:auto}#chips button{flex:none}button{padding:9px 13px;font-size:14px}input{flex-basis:100%;padding:10px 16px;font-size:16px}}
 </style>
 </head>
 <body>
@@ -50,13 +50,13 @@ input{flex:1;min-width:180px;border-radius:30px;border:0;padding:14px 20px;font-
       <path d="M145 262 Q175 238 200 255 Q225 238 255 262 Q225 258 200 268 Q175 258 145 262Z" fill="#3a281e"/>
     </g>
   </svg>
-  <div id="state">Salom bering yoki misol yozing</div>
+  <div id="state">Sinfingizni tanlang</div>
 </div>
 <div id="right">
   <div id="chat"></div>
   <div id="chips"></div>
   <form id="bar">
-    <input id="in" autocomplete="off" placeholder="Masalan: 3x + 5 = 20">
+    <input id="in" autocomplete="off" placeholder="Masalan: 7 + 5">
     <button id="send">Yuborish</button>
     <button type="button" id="mic">🎤 Gapirish</button>
     <button type="button" id="auto">🤖 Tugmasiz rejim</button>
@@ -77,123 +77,230 @@ function add(text, who){
   const d=document.createElement('div'); d.className='msg '+who; d.textContent=text;
   $('chat').appendChild(d); $('chat').scrollTop=1e9;
 }
-let sayId = 0;
+let sayId = 0, blocked = null;
+const synth = window.speechSynthesis;
+
+// al-Khwarizmi is a man: take the male Uzbek voice (Edge: Sardor), never Madina if there is a choice
+function maleVoice(){
+  const uz = synth ? synth.getVoices().filter(v => v.lang.toLowerCase().startsWith('uz')) : [];
+  return uz.find(v => /sardor/i.test(v.name)) || uz.find(v => !/madina/i.test(v.name)) || uz[0];
+}
+
+// formulas are read badly as symbols, so turn them into Uzbek words before speaking
+function forSpeech(t){
+  return t.replace(/🌟/g,'').replace(/= \?/g,'nechaga teng?').replace(/(\d) : (\d)/g,'$1 bo‘lingan $2').replace(/x₁/g,'birinchi iks').replace(/x₂/g,'ikkinchi iks')
+    .replace(/b²/g,'be kvadrat').replace(/4ac/g,'to‘rt a se').replace(/x²|x\^2/g,' iks kvadrat ')
+    .replace(/(\d)\s*x(?![a-z])/g,'$1 iks').replace(/(^|[^a-z‘’'])x(?![a-z‘’'])/gi,'$1iks')
+    .replace(/(^|[\s(=])[-−](?=\d)/g,'$1minus ').replace(/ [-−] /g,' minus ')
+    .replace(/\+/g,' plyus ').replace(/×|\*/g,' karra ').replace(/(\d)\s*\/\s*(\d)/g,'$1 bo‘lingan $2')
+    .replace(/=/g,' teng ').replace(/(\d)\.(\d)/g,'$1,$2').replace(/\n/g,' ');
+}
+
 function say(text){
   const id = ++sayId;
   stopListening();
-  const done = () => { if(id !== sayId) return; mouth(false); if(auto) setTimeout(() => { if(id === sayId) listen(); }, 500); };
   add(text,'him');
-  const synth=window.speechSynthesis;
-  const voice=synth && synth.getVoices().find(v=>v.lang.toLowerCase().startsWith('uz'));
+  speak(text, id);
+}
+function speak(text, id){
+  const done = () => {
+    if(id !== sayId) return;
+    mouth(false); $('state').textContent = 'Savolingizni yozing yoki ayting';
+    if(auto) setTimeout(() => { if(id === sayId) listen(); }, 500);
+  };
+  const voice = maleVoice();
+  blocked = null;
   if(synth) synth.cancel();
   if(sound && voice){
-    const u=new SpeechSynthesisUtterance(text); u.voice=voice; u.lang=voice.lang;
-    u.onstart=()=>mouth(true); u.onend=u.onerror=done; synth.speak(u);
-    $('state').textContent='Gapiryapman…';
+    const u = new SpeechSynthesisUtterance(forSpeech(text));
+    u.voice = voice; u.lang = voice.lang; u.rate = 0.85;
+    if(!/sardor/i.test(voice.name)) u.pitch = 0.7;   // only another voice exists: at least make it lower
+    u.onstart = () => mouth(true); u.onend = done;
+    u.onerror = e => { if(e.error === 'not-allowed') blocked = text; done(); };
+    synth.speak(u);
+    $('state').textContent = 'Gapiryapman…';
   } else {
-    mouth(true); setTimeout(done, Math.min(5000,text.length*45));
-    $('state').textContent = voice ? 'Ovoz o‘chiq' : 'O‘zbekcha ovoz uchun Microsoft Edge’da oching';
+    mouth(true);
+    setTimeout(() => {
+      done();
+      if(id === sayId && !voice) $('state').textContent = 'O‘zbekcha ovoz uchun Microsoft Edge’da oching';
+    }, Math.min(5000, text.length*45));
   }
 }
+// browsers block sound until the visitor touches the page: repeat what could not be said
+addEventListener('pointerdown', () => { if(blocked) speak(blocked, sayId); });
+addEventListener('keydown', () => { if(blocked) speak(blocked, sayId); });
 
-const norm = s => s.toLowerCase().replace(/[‘’ʻʼ`´]/g,"'").replace(/−/g,'-').replace(/,/g,'.').trim();
-const num = v => String(Math.round(v*1000)/1000);
+const norm = s => s.toLowerCase().replace(/[‘’ʻʼ`´]/g,"'").replace(/[−–—]/g,'-').replace(/(\d),(\d)/g,'$1.$2').trim();
+const num = v => String((Math.round(v*1000)/1000) || 0);
 
-// one side of an equation -> {a: coefficient of x (x2: of x²), b: constant}
-function side(s){
-  s=s.replace(/\s|\*/g,'').replace(/x\^2|x²/g,'q');
-  if(!/^[+-]?(\d+(\.\d+)?[qx]?|[qx])([+-](\d+(\.\d+)?[qx]?|[qx]))*$/.test(s)) return null;
-  const r={q:0,a:0,b:0};
-  for(const t of s.match(/[+-]?[^+-]+/g)){
-    const k=t.slice(-1), isVar=k==='x'||k==='q';
-    let v=isVar?t.slice(0,-1):t;
-    v = v===''||v==='+' ? 1 : v==='-' ? -1 : Number(v);
-    r[k==='q'?'q':k==='x'?'a':'b']+=v;
-  }
-  return r;
+// expression -> [constant, coefficient of x, coefficient of x²], or null if it cannot be read
+function poly(str){
+  const s = str.replace(/\s/g,'').replace(/х/g,'x').replace(/×/g,'*').replace(/[:÷]/g,'/').replace(/²/g,'^2');
+  const t = s.match(/\d+(\.\d+)?|[-+*\/()^x]|./g) || [];
+  let i = 0;
+  const fail = () => { throw 0; };
+  const mul = (p,q) => {
+    const r = [0,0,0];
+    p.forEach((a,j) => q.forEach((b,k) => { if(a && b){ if(j+k > 2) fail(); r[j+k] += a*b; } }));
+    return r;
+  };
+  const atom = () => {
+    const c = t[i++];
+    if(c === '-') return power().map(v => -v);
+    if(c === '+') return power();
+    if(c === 'x') return [0,1,0];
+    if(c === '('){ const v = sum(); if(t[i++] !== ')') fail(); return v; }
+    if(/^\d/.test(c || '')) return [Number(c),0,0];
+    return fail();
+  };
+  const power = () => {
+    let v = atom();
+    if(t[i] === '^'){ i++; if(t[i++] !== '2') fail(); v = mul(v,v); }
+    return v;
+  };
+  const prod = () => {
+    let v = power();
+    for(;;){
+      if(t[i] === '*'){ i++; v = mul(v, power()); }
+      else if(t[i] === '/'){ i++; const d = power(); if(d[1] || d[2] || !d[0]) fail(); v = v.map(a => a/d[0]); }
+      else if(t[i] === 'x' || t[i] === '(') v = mul(v, power());   // 3x, 2(x+1)
+      else return v;
+    }
+  };
+  const sum = () => {
+    let v = prod();
+    while(t[i] === '+' || t[i] === '-'){
+      const sign = t[i++] === '+' ? 1 : -1, w = prod();
+      v = v.map((a,k) => a + sign*w[k]);
+    }
+    return v;
+  };
+  try{ const v = sum(); return i === t.length && v.every(isFinite) ? v : null; }catch(e){ return null; }
+}
+
+// pupils of grades 1-4: whole numbers, no negatives, one small step at a time
+const OLDER = 'Bu misol yuqori sinflar uchun. Keling, osonrog‘ini yechamiz: sinfingiz tugmasini bosing.';
+const whole = v => v >= 0 && Math.abs(v - Math.round(v)) < 1e-9;
+
+function start(intro, steps, end){
+  task = {step:0, tries:0, steps, end};
+  say(intro + '\n' + steps[0][0]);
 }
 
 function equation(text){
-  const m=text.replace(/х/g,'x').match(/[-+\dx.*^² ]+=[-+\dx.*^² ]+/);
+  const m=text.replace(/х/g,'x').match(/[-+\dx.*\/()^²×÷: ]+=[-+\dx.*\/()^²×÷: ]+/);
   if(!m || !m[0].includes('x')) return false;
-  const [l,r]=m[0].split('=').map(side);
+  let [l,r]=m[0].split('=').map(p => poly(p.replace(/^[\s.:]+|[\s.:]+$/g,'')));
   if(!l||!r) return false;
-  const q=l.q-r.q, a=l.a-r.a, b=r.b-l.b;           // q·x² + a·x = b
-  if(q){
-    const D=a*a+4*q*b;
-    let t=`Kvadrat tenglama! a=${num(q)}, b=${num(a)}, c=${num(-b)}.\nDiskriminant: D = b² − 4ac = ${num(D)}.\n`;
-    if(D<0) t+='D manfiy, demak haqiqiy ildiz yo‘q.';
-    else t+=`Ildizlar: x₁ = ${num((-a+Math.sqrt(D))/(2*q))}, x₂ = ${num((-a-Math.sqrt(D))/(2*q))}.`;
-    task=null; say(t); return true;
+  if(!l[1] && r[1]) [l,r]=[r,l];                  // keep x on the left
+  const a=l[1]-r[1], b=r[0]-l[0], x=b/a;          // a·x = b
+  task=null;
+  if(l[2]!==r[2]) { say(OLDER); return true; }
+  if(!a){ say(b?'Bu tenglamaning yechimi yo‘q.':'Har qanday son bu tenglamaga yechim bo‘ladi.'); return true; }
+  if(!whole(x)){ say(OLDER); return true; }
+  const k=l[0], n=r[0], steps=[];
+  if(r[1] || !whole(n))                           // x on both sides
+    steps.push([`x lar bir tomonga yig‘ilsa: ${num(a)} × x = ${num(b)}. x nechaga teng?`, x]);
+  else if(a===-1 && k>0)                          // 12 - x = 5
+    steps.push([`${num(k)} dan x ni ayirsak ${num(n)} qoladi. x ni topamiz: ${num(k)} − ${num(n)} = ?`, x]);
+  else if(a<0){ say(OLDER); return true; }
+  else {
+    const rest = n-k;                             // a·x = rest
+    if(k>0) steps.push([`Avval ${num(k)} ni olib tashlaymiz: ${num(n)} − ${num(k)} = ?`, rest]);
+    if(k<0) steps.push([`Avval ${num(-k)} ni qaytarib qo‘shamiz: ${num(n)} + ${num(-k)} = ?`, rest]);
+    if(a>1) steps.push([`Endi ${num(a)} ga bo‘lamiz: ${num(rest)} : ${num(a)} = ?`, x]);
+    if(a<1) steps.push([`x bo‘lingan edi, endi ko‘paytiramiz: ${num(rest)} × ${num(1/a)} = ?`, x]);
   }
-  if(!a){ task=null; say(b?'Bu tenglamaning yechimi yo‘q.':'Har qanday son bu tenglamaga yechim bo‘ladi.'); return true; }
-  task={step:0,tries:0,steps:[
-    ['x larni chapga yig‘aylik. x oldida qaysi son qoladi?',a],
-    ['Sonlarni o‘ngga o‘tkazaylik. O‘ngda qaysi son qoladi?',b],
-    [`Endi ${num(a)}x = ${num(b)}. Xo‘sh, x nechaga teng?`,b/a]]};
-  say('Ajoyib misol! Buni “al-jabr” usulida birga yechamiz.\n'+task.steps[0][0]);
+  if(!steps.length){ say(`Bu juda oson: x = ${num(x)}.`); return true; }
+  start('Zo‘r misol! x — yashiringan son. Uni birga topamiz.', steps, `Demak, x = ${num(x)}.`);
   return true;
 }
 
 function answer(text){
   const [question,right]=task.steps[task.step];
-  const m=text.match(/-?\d+(\.\d+)?(\s*\/\s*-?\d+)?/);
+  const m=text.replace(/-\s+(?=\d)/g,'-').match(/-?\d+(\.\d+)?/);   // "minus 5" arrives as "- 5"
   if(!m) return false;
-  const [p,d]=m[0].split('/').map(Number), got=d?p/d:p;
-  const ok=Math.abs(got-right)<0.01;
-  if(!ok && ++task.tries<2){ say('Yana bir o‘ylab ko‘ring. Ishoraga e’tibor bering.\n'+question); return true; }
-  const lead = ok ? 'Barakalla, to‘g‘ri!' : `Javob ${num(right)} edi. Hechqisi yo‘q, davom etamiz.`;
+  const ok=Math.abs(Number(m[0])-right)<0.01;
+  if(!ok && ++task.tries<2){ say('Sal qoldi! Barmoqlaringiz bilan yana bir sanab ko‘ring.\n'+question); return true; }
+  const lead = ok ? 'Barakalla, to‘g‘ri! 🌟' : `To‘g‘ri javob: ${num(right)}. Hechqisi yo‘q, o‘rganib olamiz.`;
   task.step++; task.tries=0;
   if(task.step<task.steps.length) say(lead+'\n'+task.steps[task.step][0]);
-  else { say(`${lead}\nTenglama yechildi: x = ${num(right)}.`); task=null; }
+  else { const end=task.end; task=null; say(lead+'\n'+end); }
   return true;
 }
 
-// + - * / ( ) calculator
-function calc(s){
-  const t=s.match(/\d+(\.\d+)?|[-+*/()]/g); let i=0;
-  const atom=()=>{const c=t[i++]; if(c==='-') return -atom(); if(c==='('){const v=sum(); i++; return v;} return Number(c);};
-  const prod=()=>{let v=atom(); while(t[i]==='*'||t[i]==='/') v=t[i++]==='*'?v*atom():v/atom(); return v;};
-  const sum=()=>{let v=prod(); while(t[i]==='+'||t[i]==='-') v=t[i++]==='+'?v+prod():v-prod(); return v;};
-  const v=sum(); return i===t.length && isFinite(v) ? v : null;
+// a random exercise for the chosen grade
+let grade = 1;
+const rnd = (lo,hi) => lo + Math.floor(Math.random()*(hi-lo+1));
+function exercise(g){
+  grade = g;
+  let q, v, a, b;
+  const plus = max => { a=rnd(1,max-1); b=rnd(1,max-a); q=`${a} + ${b}`; v=a+b; };
+  const minus = max => { a=rnd(2,max); b=rnd(1,a-1); q=`${a} − ${b}`; v=a-b; };
+  const times = (lo,hi) => { a=rnd(lo,hi); b=rnd(2,9); q=`${a} × ${b}`; v=a*b; };
+  const divide = () => { b=rnd(2,9); v=rnd(2,9); q=`${b*v} : ${b}`; };
+  const pick = list => list[rnd(0,list.length-1)]();
+  if(g===1) pick([()=>plus(20), ()=>minus(20)]);
+  else if(g===2) pick([()=>plus(100), ()=>minus(100), ()=>times(2,5)]);
+  else if(g===3) pick([()=>times(2,9), divide, ()=>plus(1000), ()=>minus(1000)]);
+  else pick([()=>times(11,99), ()=>plus(10000), ()=>minus(10000),
+             ()=>{ v=rnd(11,99); b=rnd(2,9); q=`${v*b} : ${b}`; }]);
+  start(`${g}-sinf misoli:`, [[`${q} = ?`, v]], 'Yana misol kerakmi? «Ha» deng.');
 }
 
 const FACTS=[
-  [/salom|assalom/, 'Va alaykum assalom, aziz shogird! Men Muhammad al-Xorazmiyman. Menga tenglama bering yoki hayotim haqida so‘rang.'],
-  [/kim|o'zing|hayot|tug'il/, 'Men taxminan 780-yillarda Xorazmda tug‘ilganman. Keyin Bag‘doddagi “Bayt ul-hikma”, ya’ni Donishmandlik uyida ishladim.'],
-  [/algoritm/, '“Algoritm” so‘zi mening nomimdan kelib chiqqan. Mening ismim lotinchada “Algoritmi” deb yozilgan.'],
-  [/algebra|jabr|kitob/, '“Algebra” so‘zi kitobimdagi “al-jabr” so‘zidan olingan. U tiklash degani: ayirilgan hadni tenglamaning ikkinchi tomoniga o‘tkazish.'],
-  [/nol|raqam/, 'Men hind raqamlari va nol bilan hisoblashni tushuntirib yozdim. Keyin bu usul Yevropaga ham tarqaldi.'],
-  [/rahmat/, 'Arzimaydi! Ilm yo‘lida charchamang.'],
-  [/xayr/, 'Xayr, shogirdim! Yana keling.']
+  [/algoritm/, 'Algoritm — ishni qadam-baqadam bajarish. Masalan: qo‘lni ho‘llaysiz, sovunlaysiz, chayasiz. Bu so‘z mening ismimdan olingan!'],
+  [/algebra|jabr/, 'Algebra — yashiringan sonni topishni o‘rgatadi. Bu so‘z mening kitobimdan olingan.'],
+  [/tenglama/, 'Tenglamada bitta son yashiringan, biz uni x deymiz. x + 3 = 8 deb yozib ko‘ring!'],
+  [/kitob|asar|yozgan/, 'Men hisob, yulduzlar va yer xaritasi haqida kitoblar yozganman.'],
+  [/nol|raqam/, 'Nol — hech narsa yo‘q degani. Men odamlarga nol va raqamlar bilan hisoblashni tushuntirganman.'],
+  [/yordam|nima qila|nimalar/, 'Men misol yechishni o‘rgataman. Sinfingiz tugmasini bosing!'],
+  [/yaxshimi|qalay|ahvol/, 'Rahmat, yaxshiman! O‘zingiz yaxshimisiz? Misol yechamizmi?'],
+  [/\bkim\b|kimsan|kimsiz|o'zing|hayot|tug'il|qayer|qachon/, 'Men al-Xorazmiyman. Bundan ming yildan ko‘proq oldin Xorazmda tug‘ilganman. Men olim edim.'],
+  [/rahmat/, 'Arzimaydi, bolajon! Siz juda harakatchan ekansiz.'],
+  [/xayr/, 'Xayr, bolajon! Yana keling.'],
+  [/salom|assalom/, 'Va alaykum assalom, bolajon! Sinfingiz tugmasini bosing, birga misol yechamiz.']
 ];
 
 // spoken Uzbek -> digits and signs: "uch iks qo'shuv besh teng yigirma" -> "3x + 5 = 20"
 const UNITS={nol:0,bir:1,ikki:2,uch:3,"to'rt":4,besh:5,olti:6,yetti:7,sakkiz:8,"to'qqiz":9};
 const TENS={"o'n":10,yigirma:20,"o'ttiz":30,qirq:40,ellik:50,oltmish:60,yetmish:70,sakson:80,"to'qson":90};
-const SIGNS={"qo'shuv":'+',"qo'shilgan":'+',plyus:'+',ayiruv:'-',minus:'-',teng:'=',"ko'paytiruv":'*',"bo'luv":'/',iks:'x',ics:'x',"х":'x'};
+const SIGNS={"qo'shuv":'+',"qo'shilgan":'+',plyus:'+',ayiruv:'-',minus:'-',teng:'=',"ko'paytiruv":'*',"bo'luv":'/',iks:'x',ics:'x',"х":'x',kvadrat:'^2',karra:'*'};
 function spoken(text){
   const out=[]; let n=null;
   const flush=()=>{ if(n!==null){out.push(String(n)); n=null;} };
   for(const w of text.replace(/\bga teng\b/g,'teng').split(/\s+/)){
+    if(w==='kvadrat' && !/(x|iks)$/.test(out[out.length-1]||'') && n===null){ out.push(w); continue; }   // "kvadrat tenglama" stays a word
     const c=w.replace(/[.?!]+$/,'');
     if(c in UNITS){ if(n!==null && n%10===0 && n>0) n+=UNITS[c]; else { flush(); n=UNITS[c]; } }
     else if(c in TENS){ if(n!==null && n%100===0 && n>0) n+=TENS[c]; else { flush(); n=TENS[c]; } }
-    else if(c==='yuz'){ n=(n||1)*100; }
+    else if(c==='yuz'){ n = n>=1000 ? n - n%10 + (n%10||1)*100 : (n||1)*100; }
+    else if(c==='ming'){ n=(n||1)*1000; }
     else { flush(); out.push(c in SIGNS ? SIGNS[c] : w); }
   }
   flush();
-  return out.join(' ').replace(/(\d) x\b/g,'$1x').replace(/\biks(ga|ni)?\b/g,'x');
+  return out.join(' ').replace(/(\d) x\b/g,'$1x').replace(/x \^2/g,'x^2').replace(/\biks(ga|ni)?\b/g,'x');
 }
 
 function reply(raw){
   const text=spoken(norm(raw)); if(!text) return;
   add(raw,'me');
+  const g = norm(raw).match(/([1-4])\s*-?\s*sinf|(birinchi|ikkinchi|uchinchi|to'rtinchi) sinf/);
+  if(g) return exercise(g[1] ? Number(g[1]) : ['birinchi','ikkinchi','uchinchi',"to'rtinchi"].indexOf(g[2])+1);
+  if(!task && /^(ha|yana|yana misol|misol|misol ber)[.!]?$/.test(norm(raw))) return exercise(grade);
   if(equation(text)) return;
   if(task && text.length<25 && answer(text)) return;
-  const expr=text.replace(/×/g,'*').replace(/[:÷]/g,'/').replace(/[=?]/g,'').trim();
-  if(/^[\d.\s()+\-*\/]+$/.test(expr) && /\d\s*[-+*\/]/.test(expr)){
-    const v=calc(expr); if(v!==null) return say(`Hisoblaymiz: ${expr} = ${num(v)}`);
+  const pc=text.match(/(\d+(?:\.\d+)?)\s*(?:ning|dan)?\s+(\d+(?:\.\d+)?)\s*(?:%|foiz)/);
+  if(pc) return say(`${pc[1]} ning ${pc[2]} foizi: ${pc[1]} × ${pc[2]} / 100 = ${num(pc[1]*pc[2]/100)}`);
+  const expr=text.replace(/[=?]|\.+$/g,'').trim();
+  if(/^[\d.\s()+\-*\/×÷:^²]+$/.test(expr) && /[\d)]\s*[-+*\/×÷:^²(]/.test(expr)){
+    const d=expr.match(/^(\d+)\s*[:÷\/]\s*(\d+)$/);
+    if(d && +d[2] && d[1]%d[2]) return say(`Hisoblaymiz: ${d[1]} : ${d[2]} = ${Math.floor(d[1]/d[2])}, qoldiq ${d[1]%d[2]}.`);
+    const v=poly(expr);
+    if(v && v[0]<0) return say(OLDER);
+    if(v) return say(`Hisoblaymiz: ${expr} = ${num(v[0])}`);
+    if(/[\/:÷]\s*0(?![.\d])/.test(expr)) return say('Nolga bo‘lib bo‘lmaydi!');
   }
   if(location.protocol==='http:') return askAI(raw, text);
   offline(text);
@@ -201,7 +308,7 @@ function reply(raw){
 
 function offline(text){
   const f=FACTS.find(x=>x[0].test(text));
-  say(f ? f[1] : 'Bu savolni hali o‘rganmadim. Menga tenglama, misol, algebra yoki algoritm haqida savol bering.');
+  say(f ? f[1] : 'Buni hali bilmayman. Menga misol yozing, masalan 7 + 5, yoki sinfingiz tugmasini bosing.');
 }
 
 // real AI through server.py; falls back to the built-in answers if it fails
@@ -221,10 +328,10 @@ async function askAI(raw, text){
 }
 
 $('bar').onsubmit=e=>{e.preventDefault(); const v=$('in').value; $('in').value=''; reply(v);};
-['Assalomu alaykum','3x + 5 = 20','x^2 - 5x + 6 = 0','Algoritm nima?','Siz kimsiz?'].forEach(s=>{
+['1-sinf','2-sinf','3-sinf','4-sinf','x + 5 = 12','Siz kimsiz?','Algoritm nima?'].forEach(s=>{
   const b=document.createElement('button'); b.textContent=s; b.onclick=()=>reply(s); $('chips').appendChild(b);
 });
-$('snd').onclick=()=>{sound=!sound; $('snd').textContent=sound?'🔊 Ovoz':'🔇 Ovozsiz'; if(!sound && window.speechSynthesis) speechSynthesis.cancel();};
+$('snd').onclick=()=>{sound=!sound; $('snd').textContent=sound?'🔊 Ovoz':'🔇 Ovozsiz'; if(!sound){ blocked=null; if(synth) synth.cancel(); }};
 
 // ---------- hands-free mode: camera notices movement, then talk and listen by turns ----------
 let auto = false, rec = null, misses = 0, waiting = false, cam = null, watcher = null, quietUntil = 0;
@@ -261,7 +368,7 @@ function wake(){
   if(!auto || !waiting || Date.now() < quietUntil) return;
   waiting = false;
   $('chat').textContent = '';
-  say('Assalomu alaykum, aziz mehmon! Men al-Xorazmiyman. Savolingiz bormi?');
+  say('Assalomu alaykum, bolajon! Men al-Xorazmiyman. Nechanchi sinfda o‘qiysiz?');
 }
 async function startAuto(){
   if(!(window.SpeechRecognition || window.webkitSpeechRecognition))
@@ -295,19 +402,31 @@ function stopAuto(){
 $('auto').onclick = () => auto ? stopAuto() : startAuto();
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let manual = null;
 $('mic').onclick=()=>{
   if(auto) return;   // hands-free mode listens by itself
+  if(manual) return manual.stop();   // second press stops listening
   if(!SR) return say('Bu brauzerda ovozni tanish ishlamaydi. Yozib yuboring.');
-  const r=new SR(); r.lang='uz-UZ';
+  const r=manual=new SR(); r.lang='uz-UZ';
   r.onstart=()=>{$('mic').classList.add('on'); $('state').textContent='Eshityapman…';};
-  r.onend=()=>$('mic').classList.remove('on');
+  r.onend=()=>{ manual=null; $('mic').classList.remove('on'); if($('state').textContent==='Eshityapman…') $('state').textContent='Eshitmadim, yana bir bor ayting'; };
   r.onerror=e=>$('state').textContent='Mikrofon ishlamadi: '+e.error;
   r.onresult=e=>reply(e.results[0][0].transcript);
-  if(window.speechSynthesis) speechSynthesis.cancel();
+  if(synth) synth.cancel();
   r.start();
 };
-if(window.speechSynthesis) speechSynthesis.getVoices();
-say('Assalomu alaykum! Men al-Xorazmiyman. Menga tenglama bering, birga yechamiz.');
+
+// the voice list loads late: wait for it (at most 2 s) so the greeting is spoken too
+let greeted = false;
+function greet(){
+  if(greeted) return;
+  greeted = true;
+  if(!$('chat').children.length) say('Assalomu alaykum, bolajon! Men al-Xorazmiyman. Sinfingizni tanlang, birga misol yechamiz.');
+}
+if(synth && !maleVoice()){
+  synth.addEventListener('voiceschanged', () => { if(maleVoice()) greet(); });
+  setTimeout(greet, 2000);
+} else greet();
 </script>
 </body>
 </html>
